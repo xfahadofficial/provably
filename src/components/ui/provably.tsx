@@ -15,7 +15,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref, RefObject, SVGProps } from 'react'
+import type { ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode, Ref, RefObject, SVGProps } from 'react'
 import { AnimatePresence, MotionConfig, animate, motion, useMotionValue, useMotionValueEvent, useSpring, useTransform } from 'motion/react'
 import type { AnimationPlaybackControls, MotionValue, TargetAndTransition, Transition } from 'motion/react'
 import {
@@ -1621,7 +1621,7 @@ const useMediaQuery = (query: string) =>
 type GeometryType = { x: number; y: number; max: number }
 
 type WaveTargetType = {
-  ref: RefObject< HTMLElement | null>
+  ref: RefObject< HTMLElement>
   notify: (reached: boolean) => void
   reached?: boolean
 
@@ -1646,11 +1646,11 @@ type VerificationContextType = {
 
   // 0 = monochrome, 1 = the colour wave has covered the whole hero
   progress: MotionValue< number>
-  rootRef: RefObject< HTMLDivElement | null>
-  toggleRef: RefObject< HTMLButtonElement | null>
-  layersRef: RefObject< HTMLDivElement | null>
+  rootRef: RefObject< HTMLDivElement>
+  toggleRef: RefObject< HTMLButtonElement>
+  layersRef: RefObject< HTMLDivElement>
   geometry: RefObject< GeometryType>
-  subscribeReach: (ref: RefObject< HTMLElement | null>, notify: (reached: boolean) => void) => () => void
+  subscribeReach: (ref: RefObject< HTMLElement>, notify: (reached: boolean) => void) => () => void
 }
 
 const VerificationContext = createContext< VerificationContextType | null>(null)
@@ -1757,7 +1757,7 @@ const VerificationProvider = ({ children }: { children: ReactNode }) => {
   )
 
   const subscribeReach = useCallback(
-    (ref: RefObject< HTMLElement | null>, notify: (reached: boolean) => void) => {
+    (ref: RefObject< HTMLElement>, notify: (reached: boolean) => void) => {
       const target: WaveTargetType = { ref, notify }
 
       targetsRef.current.add(target)
@@ -1882,7 +1882,7 @@ const useVerification = () => {
 }
 
 // True once the colour wave's front has passed the centre of `ref`, false again once it pulls back past it
-const useWaveReach = (ref: RefObject< HTMLElement | null>) => {
+const useWaveReach = (ref: RefObject< HTMLElement>) => {
   // States
   const [reached, setReached] = useState(false)
 
@@ -2658,8 +2658,8 @@ type StackCardProps = {
   transition: Transition
   shadow: string
   layoutId?: string
-  triggerRef: RefObject< HTMLButtonElement | null>
-  draggedRef: RefObject< boolean>
+  triggerRef: RefObject< HTMLButtonElement>
+  draggedRef: MutableRefObject< boolean>
   onOpen: () => void
   onHover: (hovered: boolean) => void
   onThrow: (direction: 1 | -1) => void
@@ -2699,14 +2699,15 @@ const StackCard = ({
     <motion.button
       ref={isTop ? triggerRef : undefined}
       layoutId={layoutId}
+      id={`credential-${credential.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
       type='button'
-      inert={!isTop}
+      disabled={!isTop}
       tabIndex={isTop ? 0 : -1}
       aria-hidden={!isTop}
       aria-haspopup='dialog'
       aria-keyshortcuts='ArrowLeft ArrowRight'
       aria-label={`${credential.title}, ${CERTIFICATE.sampleLabel.toLowerCase()}: ${CERTIFICATE.hover.toLowerCase()}. Drag or use the arrow keys for other certificates`}
-      onClick={onOpen}
+      onClick={isTop ? onOpen : undefined}
       onKeyDown={onKey}
       onHoverStart={() => isTop && onHover(true)}
       onHoverEnd={() => onHover(false)}
@@ -3014,6 +3015,7 @@ const CredentialDialog = () => {
 
   // States
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
 
   // Refs
   const dialogRef = useRef< HTMLDivElement>(null)
@@ -3064,9 +3066,15 @@ const CredentialDialog = () => {
   const handleShare = async () => {
     const slug = credential.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
+    setCopyFailed(false)
+
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#credential-${slug}`)
-    } catch {
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#/#credential-${slug}`)
+    } catch (error) {
+      console.error('Unable to copy credential link.', error)
+      setCopyFailed(true)
+      window.setTimeout(() => setCopyFailed(false), 3000)
+
       return
     }
 
@@ -3232,7 +3240,7 @@ const CredentialDialog = () => {
               >
                 <AnimatePresence initial={false} mode='popLayout'>
                   <motion.span
-                    key={!verified ? 'locked' : copied ? 'done' : 'idle'}
+                    key={!verified ? 'locked' : copied ? 'done' : copyFailed ? 'failed' : 'idle'}
                     className='cv-label inline-flex items-center gap-2'
                     initial={{ opacity: 0, transform: 'translateY(8px)' }}
                     animate={{ opacity: 1, transform: 'translateY(0px)' }}
@@ -3243,10 +3251,18 @@ const CredentialDialog = () => {
                       <LockIcon className='size-4' strokeWidth={2.2} aria-hidden />
                     ) : copied ? (
                       <CheckIcon className='size-4' strokeWidth={2.6} aria-hidden />
+                    ) : copyFailed ? (
+                      <XIcon className='size-4' strokeWidth={2.2} aria-hidden />
                     ) : (
                       <LinkIcon className='size-4' strokeWidth={2.2} aria-hidden />
                     )}
-                    {!verified ? CERTIFICATE.share.locked : copied ? CERTIFICATE.share.done : CERTIFICATE.share.idle}
+                    {!verified
+                      ? CERTIFICATE.share.locked
+                      : copied
+                        ? CERTIFICATE.share.done
+                        : copyFailed
+                          ? 'Copy failed — try again'
+                          : CERTIFICATE.share.idle}
                   </motion.span>
                 </AnimatePresence>
               </button>
@@ -3396,7 +3412,8 @@ const StatusBadge = () => {
           <button
             ref={frontRef}
             type='button'
-            inert={flipped}
+            aria-hidden={flipped}
+            tabIndex={flipped ? -1 : 0}
             aria-label={`Inspect seal: ${status.toLowerCase()}`}
             aria-expanded={flipped}
             onClick={handleFlip}
@@ -3434,7 +3451,7 @@ const StatusBadge = () => {
             </motion.span>
           </button>
           <div
-            inert={!flipped}
+            aria-hidden={!flipped}
             role='group'
             aria-label={STATUS_BADGE.back.title}
             className='cv-seal-face cv-seal-back absolute inset-0 flex flex-col items-center justify-center rounded-full px-[13%] text-center text-white'
@@ -3445,6 +3462,7 @@ const StatusBadge = () => {
             <button
               ref={backRef}
               type='button'
+              tabIndex={flipped ? 0 : -1}
               onClick={handleBack}
               className='mt-[0.6em] shrink-0 rounded-full bg-white/18 px-[1.1em] py-[0.35em] text-[0.8em] leading-none font-semibold transition-colors hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
             >
